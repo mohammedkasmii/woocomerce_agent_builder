@@ -1,0 +1,34 @@
+{
+  "$comment": "Hosting capability matrix (ratified non-negotiable #2). Builder only claims what is listed. Preflight runs before build; unsupported hosts are hard-rejected.",
+  "profiles": [
+    {
+      "id": "docker-local",
+      "label": "Local Docker staging",
+      "requirements": ["docker"],
+      "supported": true,
+      "notes": "Build and verification environment. Always available target for v0."
+    },
+    {
+      "id": "ssh-wpcli",
+      "label": "SSH host with WP-CLI + MySQL",
+      "requirements": ["ssh", "wp-cli", "mysql", "php>=8.1"],
+      "supported": true,
+      "preflight": ["ssh-connect", "wp-cli-present", "php-version", "db-credentials"],
+      "notes": "First-class production profile for v0."
+    },
+    {
+      "id": "managed-host-api",
+      "label": "Managed host with deploy API",
+      "requirements": ["host-api-token"],
+      "supported": false,
+      "notes": "Reserved: Kinsta/WPEngine APIs evaluated later."
+    },
+    {
+      "id": "export-only",
+      "label": "Unsupported host (export bundle)",
+      "requirements": [],
+      "supported": true,
+      "notes": "Produces DB dump + wp-content tarball + manual setup script. No autonomous deployment claim."
+    }
+  ]
+}

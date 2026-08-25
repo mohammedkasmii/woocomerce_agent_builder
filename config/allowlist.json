@@ -1,0 +1,35 @@
+{
+  "$comment": "Curated plugin allowlist v0. Plugins chosen for automation-friendliness (WP-CLI/REST/options APIs). 'pin' is the exact version recorded at first successful build; executor locks it afterwards. Expand only after a plugin passes automated verification.",
+  "plugins": [
+    {
+      "slug": "woocommerce",
+      "pin": "11.0.1",
+      "reason": "core commerce engine; ships wp wc CLI commands",
+      "pinnedAt": "2026-08-25"
+    },
+    {
+      "slug": "woocommerce-gateway-stripe",
+      "pin": "10.9.0",
+      "reason": "card payments; sandbox mode testable end-to-end",
+      "pinnedAt": "2026-08-25"
+    },
+    {
+      "slug": "wordpress-seo",
+      "pin": "28.3",
+      "reason": "SEO metadata via WP-CLI option APIs",
+      "pinnedAt": "2026-08-25"
+    },
+    {
+      "slug": "wp-mail-smtp",
+      "pin": "4.9.0",
+      "reason": "transactional email deliverability",
+      "pinnedAt": "2026-08-25"
+    },
+    {
+      "slug": "woocommerce-services",
+      "pin": "3.6.13",
+      "reason": "shipping labels + tax automation (US-focused)",
+      "pinnedAt": "2026-08-25"
+    }
+  ]
+}

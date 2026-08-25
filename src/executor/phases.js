@@ -1,0 +1,166 @@
+import { writeFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { log } from '../utils/logger.js';
+import { ROOT } from '../utils/env.js';
+import { storeDir } from './docker.js';
+import { makeTheme } from './theme.js';
+import { makeSectionRenderer } from './patterns.js';
+
+function loadImagePack() {
+  return JSON.parse(readFileSync(join(ROOT, 'config', 'image-packs.json'), 'utf8'));
+}
+
+const MAX_REPAIR_ATTEMPTS = 2;
+
+export async function runPhases({ storeId, spec, wp, woo, snapshots }) {
+  const journalPath = join(storeDir(storeId), 'journal.jsonl');
+  const journal = (event) => {
+    log.info(event.phase ? `[${event.phase}] ${event.message}` : event.message);
+    try {
+      writeFileSync(journalPath, JSON.stringify({ ...event, at: new Date().toISOString() }) + '\n', { flag: 'a' });
+    } catch {
+      /* never break build on journal failure */
+    }
+  };
+
+  const phases = [
+    { name: 'plugins', run: () => phasePlugins(spec, wp, journal) },
+    { name: 'theme', run: () => phaseTheme(spec, wp, storeDir(storeId), journal) },
+    { name: 'pages', run: () => phasePages(spec, wp, journal) },
+    { name: 'store-config', run: () => phaseStoreConfig(spec, woo, journal) },
+    { name: 'products', run: () => phaseProducts(spec, woo, journal) },
+    { name: 'shipping-tax', run: () => phaseShippingTax(spec, woo, journal) },
+    { name: 'payments', run: () => phasePayments(spec, woo, journal) }
+  ];
+
+  const completed = [];
+  let snapshotName = null;
+
+  for (const phase of phases) {
+    snapshotName = `before-${phase.name}`;
+    await snapshots.create(snapshotName, phase.name);
+    journal({ phase: phase.name, message: 'snapshot created', snapshot: snapshotName });
+
+    let attempts = 0;
+    for (;;) {
+      try {
+        await phase.run();
+        completed.push(phase.name);
+        journal({ phase: phase.name, message: 'completed' });
+        break;
+      } catch (err) {
+        attempts++;
+        journal({
+          phase: phase.name,
+          level: 'error',
+          message: `failed (attempt ${attempts}/${MAX_REPAIR_ATTEMPTS + 1})`,
+          step: err.step,
+          error: String(err.message).slice(0, 500)
+        });
+        if (attempts > MAX_REPAIR_ATTEMPTS) {
+          journal({ phase: phase.name, message: 'repair budget exhausted, restoring snapshot and rethrowing' });
+          await snapshots.restore(snapshotName).catch(() => {});
+          err.completedPhases = completed;
+          throw err;
+        }
+        console.log(`  ${phase.name} failed (${err.message.slice(0, 120)}), repair attempt ${attempts}...`);
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+    }
+  }
+
+  return { completed };
+}
+
+async function phasePlugins(spec, wp, journal) {
+  for (const slug of spec.plugins) {
+    const version = await wp.pluginInstall(slug);
+    journal({ phase: 'plugins', message: `installed ${slug}`, version });
+  }
+}
+
+async function phaseTheme(spec, wp, dirPath, journal) {
+  const theme = makeTheme(wp, dirPath);
+  const slug = await theme.generateAndInstall(spec);
+  journal({ phase: 'theme', message: `theme "${slug}" generated and activated` });
+}
+
+function titleFromSlug(slug) {
+  return slug
+    .split('-')
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
+async function createPage(wp, { title, slug, content }) {
+  const args = ['post', 'create', '--post_type=page', '--post_status=publish', '--porcelain', '--post_title=' + title];
+  if (slug) args.push('--post_name=' + slug);
+  if (content) args.push('--post_content=' + content);
+  return Number((await wp.run(args)).trim());
+}
+
+async function phasePages(spec, wp, journal) {
+  const renderSection = makeSectionRenderer(loadImagePack());
+
+  for (const junkSlug of ['hello-world', 'sample-page']) {
+    const id = (await wp.run(['post', 'list', '--name=' + junkSlug, '--field=ID', '--post_type=post,page'], ).catch(() => '')).trim();
+    if (id) {
+      await wp.run(['post', 'delete', id, '--force']);
+      journal({ phase: 'pages', message: `removed default content "${junkSlug}"`, id: Number(id) });
+    }
+  }
+
+  let frontPageId = null;
+
+  for (const [i, page] of (spec.pages ?? []).entries()) {
+    const content = (page.sections ?? []).map((s) => renderSection(s)).filter(Boolean).join('\n\n');
+    const id = await createPage(wp, {
+      title: page.title,
+      slug: page.slug || undefined,
+      content
+    });
+    if (i === 0) frontPageId = id;
+    journal({ phase: 'pages', message: `created page "${page.title}"`, id });
+  }
+
+  if (frontPageId) {
+    await wp.optionUpdate('show_on_front', 'page');
+    await wp.optionUpdate('page_on_front', String(frontPageId));
+    journal({ phase: 'pages', message: `static front page set`, id: frontPageId });
+  }
+
+  for (const policy of spec.legal?.policyPages ?? []) {
+    const id = await createPage(wp, {
+      title: titleFromSlug(policy),
+      slug: policy,
+      content:
+        '<!-- wp:paragraph --><p>This policy template was auto-generated by StoreForge and MUST be reviewed and completed by a human before production launch.</p><!-- /wp:paragraph -->'
+    });
+    journal({ phase: 'pages', message: `legal page created (needs human review)`, id, policy });
+  }
+}
+
+async function phaseStoreConfig(spec, woo, journal) {
+  await woo.init();
+  await woo.configureGeneral({ currency: spec.store.currency, country: spec.store.country });
+  journal({ phase: 'store-config', message: 'currency + country set' });
+}
+
+async function phaseProducts(spec, woo, journal) {
+  if (!spec.products?.length) return;
+  await woo.importProducts(spec.products);
+}
+
+async function phaseShippingTax(spec, woo, journal) {
+  if (spec.shippingZones?.length) {
+    await woo.configureShipping(spec.shippingZones);
+    journal({ phase: 'shipping-tax', message: `${spec.shippingZones.length} shipping zone(s) configured` });
+  }
+  if (spec.tax) {
+    await woo.configureTax({ ...spec.tax, country: spec.store.country });
+  }
+}
+
+async function phasePayments(spec, woo, journal) {
+  await woo.configurePayments({ gateway: spec.payments.gateway, mode: spec.payments.mode });
+}

@@ -1,0 +1,11 @@
+{
+  "$comment": "Image pack v0: keyless placeholder photography via picsum (deterministic seeds). Upgrade path: swap provider to pexels/unsplash by adding a key to .env and updating this file. Patterns consume imageUrl(collection, seed, w, h).",
+  "provider": "picsum",
+  "baseUrl": "https://picsum.photos/seed/{seed}/{w}/{h}.jpg",
+  "collections": {
+    "hero": { "seedPrefix": "sf-hero", "defaultSize": [1100, 1375] },
+    "lifestyle": { "seedPrefix": "sf-life", "defaultSize": [900, 700] },
+    "category": { "seedPrefix": "sf-cat", "defaultSize": [640, 480] },
+    "banner": { "seedPrefix": "sf-banner", "defaultSize": [1600, 600] }
+  }
+}

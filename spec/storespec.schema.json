@@ -1,0 +1,185 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "StoreSpec",
+  "type": "object",
+  "required": ["store", "brand", "pages", "products", "plugins", "payments"],
+  "additionalProperties": false,
+  "properties": {
+    "store": {
+      "type": "object",
+      "required": ["name", "currency", "locale", "country"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "tagline": { "type": "string", "maxLength": 120 },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "locale": { "type": "string", "maxLength": 10 },
+        "country": { "type": "string", "pattern": "^[A-Z]{2}$" }
+      }
+    },
+    "brand": {
+      "type": "object",
+      "required": ["colors"],
+      "additionalProperties": false,
+      "properties": {
+        "colors": {
+          "type": "object",
+          "required": ["primary", "secondary", "background", "text"],
+          "additionalProperties": false,
+          "properties": {
+            "primary": { "$ref": "#/$defs/hexColor" },
+            "secondary": { "$ref": "#/$defs/hexColor" },
+            "background": { "$ref": "#/$defs/hexColor" },
+            "text": { "$ref": "#/$defs/hexColor" }
+          }
+        },
+        "fontHeading": {
+          "enum": ["Inter", "Playfair Display", "Poppins", "System UI"]
+        },
+        "fontBody": {
+          "enum": ["Inter", "Lora", "Poppins", "System UI"]
+        },
+        "tone": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "pages": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["title", "sections"],
+        "additionalProperties": false,
+        "properties": {
+          "title": { "type": "string", "maxLength": 80 },
+          "slug": { "type": "string", "pattern": "^[a-z0-9-]*$", "maxLength": 80 },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["pattern"],
+              "additionalProperties": false,
+              "properties": {
+                "pattern": {
+                  "enum": [
+                    "hero-split",
+                    "hero-centered",
+                    "product-grid-3",
+                    "category-tiles",
+                    "testimonial-row",
+                    "faq-accordion",
+                    "rich-text",
+                    "cta-banner",
+                    "footer-rich"
+                  ]
+                },
+                "heading": { "type": "string", "maxLength": 120 },
+                "body": { "type": "string", "maxLength": 800 },
+                "ctaLabel": { "type": "string", "maxLength": 40 },
+                "data": { "type": "object" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "products": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "price"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "maxLength": 120 },
+          "sku": { "type": "string", "maxLength": 40 },
+          "price": { "type": "number", "minimum": 0 },
+          "salePrice": { "type": "number", "minimum": 0 },
+          "stock": { "type": "integer", "minimum": 0 },
+          "categories": { "type": "array", "items": { "type": "string" } },
+          "description": { "type": "string", "maxLength": 2000 },
+          "shortDescription": { "type": "string", "maxLength": 400 }
+        }
+      }
+    },
+    "shippingZones": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "countries", "methods"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "maxLength": 60 },
+          "countries": { "type": "array", "items": { "type": "string", "pattern": "^[A-Z]{2}$" } },
+          "methods": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["type"],
+              "additionalProperties": false,
+              "properties": {
+                "type": { "enum": ["flat-rate", "free-shipping", "local-pickup"] },
+                "title": { "type": "string", "maxLength": 60 },
+                "cost": { "type": "number", "minimum": 0 },
+                "minOrderForFree": { "type": "number", "minimum": 0 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "tax": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "pricesIncludeTax": { "type": "boolean" },
+        "ratePercent": { "type": "number", "minimum": 0, "maximum": 40 },
+        "rateName": { "type": "string", "maxLength": 40 }
+      }
+    },
+    "payments": {
+      "type": "object",
+      "required": ["gateway", "mode"],
+      "additionalProperties": false,
+      "properties": {
+        "gateway": { "enum": ["stripe", "paypal", "cod"] },
+        "mode": { "enum": ["sandbox", "live"] }
+      }
+    },
+    "plugins": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "woocommerce",
+          "woocommerce-gateway-stripe",
+          "wordpress-seo",
+          "wp-mail-smtp",
+          "woocommerce-services"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "seo": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "metaTitle": { "type": "string", "maxLength": 70 },
+        "metaDescription": { "type": "string", "maxLength": 160 }
+      }
+    },
+    "legal": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "policyPages": {
+          "type": "array",
+          "items": {
+            "enum": ["privacy-policy", "refund-policy", "terms-of-service", "shipping-policy"]
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "hexColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" }
+  }
+}

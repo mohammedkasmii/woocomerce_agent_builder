@@ -1,0 +1,40 @@
+{
+  "$comment": "Bounded design vocabulary. The vision loop may ONLY act through these legal actions; anything else is rejected. Max 3 iterations, then escalate to human gate.",
+  "patterns": [
+    "hero-split",
+    "hero-centered",
+    "product-grid-3",
+    "category-tiles",
+    "testimonial-row",
+    "faq-accordion",
+    "rich-text",
+    "cta-banner",
+    "footer-rich"
+  ],
+  "fonts": ["Inter", "Playfair Display", "Poppins", "Lora", "System UI"],
+  "tokenBounds": {
+    "radiusPx": { "min": 0, "max": 24 },
+    "spaceScale": { "allowed": ["1.2", "1.25", "1.333"] },
+    "contrastRatioMin": 4.5
+  },
+  "visionLoop": {
+    "maxIterations": 3,
+    "legalActions": [
+      { "action": "swap_pattern", "params": ["sectionIndex", "newPattern"] },
+      { "action": "adjust_token", "params": ["tokenPath", "newValueWithinBounds"] },
+      { "action": "reorder_sections", "params": ["sectionIndexes"] }
+    ],
+    "defectReportSchema": {
+      "type": "object",
+      "required": ["sectionIndex", "issueType", "severity"],
+      "properties": {
+        "sectionIndex": { "type": "integer" },
+        "issueType": {
+          "enum": ["overflow-mobile", "low-contrast", "misalignment", "empty-section", "inconsistent-spacing"]
+        },
+        "severity": { "enum": ["high", "medium", "low"] },
+        "suggestedAction": { "type": "string" }
+      }
+    }
+  }
+}

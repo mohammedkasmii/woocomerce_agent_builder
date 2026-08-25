@@ -1,0 +1,22 @@
+{
+  "businessName": "Velora Skincare",
+  "description": "Small-batch organic skincare brand for women 25-40. Natural ingredients, minimalist aesthetic, calm and trustworthy tone.",
+  "products": [
+    { "name": "Rose Hydrating Serum", "category": "Serums", "price": 34, "stock": 50 },
+    { "name": "Sea Buckthorn Cleansing Balm", "category": "Cleansers", "price": 28, "stock": 65 },
+    { "name": "Ceramide Repair Cream", "category": "Moisturizers", "price": 42, "salePrice": 36, "stock": 40 },
+    { "name": "Green Tea Toner", "category": "Toners", "price": 24, "stock": 80 },
+    { "name": "Squalane Night Oil", "category": "Serums", "price": 38, "stock": 30 },
+    { "name": "Oat Calm Mask", "category": "Masks", "price": 26, "stock": 45 }
+  ],
+  "market": {
+    "countries": ["US", "CA"],
+    "currency": "USD"
+  },
+  "preferences": {
+    "colorMood": "sage green and cream, soft neutrals",
+    "shippingNote": "free shipping over $60, otherwise $6 flat rate to US/Canada",
+    "taxNote": "5% sales tax on all orders",
+    "paymentPreference": "stripe in sandbox for now"
+  }
+}
