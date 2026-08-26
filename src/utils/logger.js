@@ -1,20 +1,22 @@
-import { appendFileSync, mkdirSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { appendFileSync } from 'node:fs';
+import { loadEnv } from './env.js';
 
 const LEVELS = { debug: 10, info: 20, warn: 30, error: 40 };
-let minLevel = process.env.STOREFORGE_LOG === 'debug' ? 'debug' : 'info';
+let currentLevel = null;
 let journalPath = null;
 
-export function openJournal(file) {
-  journalPath = file;
-  mkdirSync(dirname(file), { recursive: true });
+function getMinLevel() {
+  if (currentLevel) return currentLevel;
+  const env = loadEnv();
+  return env.STOREFORGE_LOG === 'debug' ? 'debug' : 'info';
 }
 
 export function setLevel(level) {
-  minLevel = level;
+  currentLevel = level;
 }
 
 function emit(level, msg, data) {
+  const minLevel = getMinLevel();
   const line =
     `[${new Date().toISOString()}] ${level.toUpperCase().padEnd(5)} ${msg}` +
     (data !== undefined ? ` ${JSON.stringify(data)}` : '');

@@ -28,7 +28,7 @@
     {
       "slug": "woocommerce-services",
       "pin": "3.6.13",
-      "reason": "shipping labels + tax automation (US-focused)",
+      "reason": "tax automation via WooCommerce Tax (US-focused; shipping labels moved to separate plugin)",
       "pinnedAt": "2026-08-25"
     }
   ]

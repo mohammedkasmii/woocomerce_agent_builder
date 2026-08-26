@@ -8,8 +8,7 @@
     "testimonial-row",
     "faq-accordion",
     "rich-text",
-    "cta-banner",
-    "footer-rich"
+    "cta-banner"
   ],
   "fonts": ["Inter", "Playfair Display", "Poppins", "Lora", "System UI"],
   "tokenBounds": {

@@ -23,8 +23,8 @@ ${eyebrow(sec.data?.eyebrow)}
 <!-- wp:heading {"level":1} -->
 <h1 class="wp-block-heading">${esc(sec.heading || 'Welcome')}</h1>
 <!-- /wp:heading -->
-<!-- wp:paragraph {"style":{"typography":{"fontSize":"1.15rem","lineHeight":"1.7"}},"textColor":"contrast-70"} -->
-<p class="has-contrast-70-color" style="font-size:1.15rem;line-height:1.7">${esc(sec.body || '')}</p>
+<!-- wp:paragraph {"style":{"typography":{"fontSize":"1.15rem","lineHeight":"1.7"}}} -->
+<p style="font-size:1.15rem;line-height:1.7;color:var(--wp--preset--color--text)">${esc(sec.body || '')}</p>
 <!-- /wp:paragraph -->
 <!-- wp:buttons {"style":{"spacing":{"margin":{"top":"28px"}}}} -->
 <div class="wp-block-buttons" style="margin-top:28px">
@@ -124,14 +124,19 @@ ${cols}
 }
 
 function testimonials(sec) {
-  const items =
-    Array.isArray(sec.data?.testimonials) && sec.data.testimonials.length
-      ? sec.data.testimonials.slice(0, 3)
-      : [
-          { quote: 'Absolutely love these products. My skin has never felt better.', author: 'Amelia R.' },
-          { quote: 'Fast shipping, beautiful packaging, gorgeous textures.', author: 'Sofia L.' },
-          { quote: 'Clean ingredients and visible results within weeks.', author: 'Dana K.' }
-        ];
+  const isCustom = Array.isArray(sec.data?.testimonials) && sec.data.testimonials.length > 0;
+  const items = isCustom
+    ? sec.data.testimonials.slice(0, 3)
+    : [
+        { quote: 'Absolutely love these products. My skin has never felt better.', author: 'Amelia R.' },
+        { quote: 'Fast shipping, beautiful packaging, gorgeous textures.', author: 'Sofia L.' },
+        { quote: 'Clean ingredients and visible results within weeks.', author: 'Dana K.' }
+      ];
+  const sampleLabel = !isCustom
+    ? `\n<!-- wp:paragraph {"align":"center","style":{"typography":{"fontSize":"0.8rem"}}} -->
+<p class="has-text-align-center" style="font-size:0.8rem;opacity:0.7;margin-top:28px"><em>Sample reviews — replace with real customer reviews before launch</em></p>
+<!-- /wp:paragraph -->`
+    : '';
   const cols = items
     .map(
       (t) => `<!-- wp:column -->
@@ -159,7 +164,7 @@ function testimonials(sec) {
 <div class="wp-block-columns alignwide">
 ${cols}
 </div>
-<!-- /wp:columns -->
+<!-- /wp:columns -->${sampleLabel}
 </section>
 <!-- /wp:group -->`;
 }
@@ -265,7 +270,7 @@ export function makeSectionRenderer(imagePack) {
       case 'faq-accordion': return faqAccordion(section);
       case 'rich-text': return richText(section, img);
       case 'cta-banner': return ctaBanner(section, img);
-      default: return richText(section, img);
+      default: throw new Error(`Unknown section pattern "${section.pattern}"`);
     }
   };
 }

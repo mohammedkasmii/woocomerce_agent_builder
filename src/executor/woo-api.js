@@ -1,13 +1,13 @@
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { log } from '../utils/logger.js';
+import { makeEvalPayload } from './php-eval.js';
 
-const exec = promisify(execFile);
+const GATEWAY_OPTION_KEYS = {
+  cod: 'woocommerce_cod_settings',
+  stripe: 'woocommerce_stripe_settings'
+};
 
 export function makeWooApi(wp, storeDirPath, imagePack) {
-  const composeFile = join(storeDirPath, 'docker-compose.yml');
+  const { evalWithJsonPayload } = makeEvalPayload(storeDirPath, wp);
 
   const productImage = (index) => {
     const c = imagePack?.collections?.product ?? { seedPrefix: 'sf-prod', defaultSize: [800, 800] };
@@ -16,33 +16,6 @@ export function makeWooApi(wp, storeDirPath, imagePack) {
       .replace('{w}', c.defaultSize[0])
       .replace('{h}', c.defaultSize[1]);
   };
-
-  async function copyToVolume(localFile, remoteName) {
-    await exec(
-      'docker',
-      ['compose', '-f', composeFile, 'cp', localFile, 'wp:/var/www/html/' + remoteName],
-      { windowsHide: true }
-    );
-  }
-
-  async function evalWithJsonPayload(name, payload, phpBody) {
-    const localFile = join(storeDirPath, `${name}.json`);
-    writeFileSync(localFile, JSON.stringify(payload));
-    await copyToVolume(localFile, `sf-${name}.json`);
-    const php = `
-      $payload = json_decode(file_get_contents(ABSPATH . 'sf-${name}.json'), true);
-      if ($payload === null) { echo json_encode(['error' => 'unparseable or missing payload ${name}']); return; }
-      ${phpBody}
-    `;
-    try {
-      return await wp.run(['eval', php]);
-    } finally {
-      await exec('docker', [
-        'compose', '-f', composeFile, 'run', '--rm', 'wpcli',
-        'sh', '-c', 'rm -f /var/www/html/sf-' + name + '.json'
-      ], { windowsHide: true }).catch(() => {});
-    }
-  }
 
   async function init() {
     await wp.run(['rewrite', 'structure', '/%postname%/']);
@@ -60,37 +33,59 @@ export function makeWooApi(wp, storeDirPath, imagePack) {
     log.info(`Store config: currency=${currency}, country=${country}`);
   }
 
+  // FIX-011: Idempotent tax configuration (update if country+name exists, insert if new)
   async function configureTax({ enabled, pricesIncludeTax, ratePercent, rateName, country }) {
     await wp.optionUpdate('woocommerce_calc_taxes', enabled ? 'yes' : 'no');
     if (!enabled || !ratePercent) return;
     if (pricesIncludeTax != null) {
       await wp.optionUpdate('woocommerce_prices_include_tax', pricesIncludeTax ? 'yes' : 'no');
     }
-    const php = `
+    const phpBody = `
+      global $wpdb;
+      $countryCode = substr(strtoupper((string) ($payload['country'] ?? '')), 0, 2);
+      $name = (string) ($payload['name'] ?? 'Tax');
+      $rateVal = (float) ($payload['rate'] ?? 0);
+
+      $table = $wpdb->prefix . 'woocommerce_tax_rates';
+      $existingId = $wpdb->get_var($wpdb->prepare(
+        "SELECT tax_rate_id FROM {$table} WHERE tax_rate_country = %s AND tax_rate_name = %s LIMIT 1",
+        $countryCode,
+        $name
+      ));
+
       $rate = [
-        'country' => '${String(country || '').toUpperCase()}',
-        'state' => '',
-        'rate' => '${Number(ratePercent)}',
-        'name' => '${String(rateName || 'Tax').replace(/'/g, "\\'")}',
-        'shipping' => 'no',
-        'compound' => 'no'
+        'tax_rate_country' => $countryCode,
+        'tax_rate_state' => '',
+        'tax_rate' => (string) $rateVal,
+        'tax_rate_name' => $name,
+        'tax_rate_priority' => 1,
+        'tax_rate_compound' => 0,
+        'tax_rate_shipping' => 0,
+        'tax_rate_order' => 0,
+        'tax_rate_class' => ''
       ];
-      WC_Tax::_insert_tax_rate($rate);
-      echo 'tax-inserted';
+
+      if ($existingId) {
+        WC_Tax::_update_tax_rate((int) $existingId, $rate);
+        echo 'tax-reconciled:updated:' . $existingId;
+      } else {
+        $inserted = WC_Tax::_insert_tax_rate($rate);
+        echo 'tax-reconciled:inserted:' . $inserted;
+      }
     `;
-    const out = await wp.run(['eval', php]);
-    if (!out.includes('tax-inserted')) throw new Error('Tax rate insertion failed.');
-    log.info(`Tax configured at ${ratePercent}%.`);
+    const out = await evalWithJsonPayload(
+      'tax',
+      { country, rate: ratePercent, name: rateName || 'Tax' },
+      phpBody
+    );
+    if (!out.includes('tax-reconciled:')) throw new Error(`Tax rate insertion/update failed: ${out.slice(0, 200)}`);
+    log.info(`Tax configured at ${ratePercent}% (${out.includes('updated') ? 'updated existing' : 'created'}).`);
   }
 
   async function configurePayments({ gateway, mode }) {
-    const optionKeys = {
-      cod: 'woocommerce_cod_settings',
-      stripe: 'woocommerce_stripe_settings'
-    };
-    const optKey = optionKeys[gateway];
+    const optKey = GATEWAY_OPTION_KEYS[gateway];
     if (!optKey) throw new Error(`No automation profile for gateway "${gateway}" yet.`);
-    const currentRaw = await wp.run(['option', 'get', optKey, '--format=json'], ).catch(() => '');
+    const currentRaw = await wp.run(['option', 'get', optKey, '--format=json']).catch(() => '');
     let settings = {};
     try {
       settings = JSON.parse(currentRaw.trim() || '{}');
@@ -105,22 +100,40 @@ export function makeWooApi(wp, storeDirPath, imagePack) {
     log.warn(`Gateway "${gateway}" set to ${mode}. Live keys happen at the human launch gate.`);
   }
 
+  // FIX-011: Idempotent product import (create or update, conditional image sideload)
   async function importProducts(products) {
     const phpBody = `
-      $created = [];
+      $created = 0;
+      $updated = 0;
       $catCache = [];
+      $items = [];
+
       foreach ($payload as $p) {
-        if (!empty($p['sku'])) {
-          $existing = wc_get_product_id_by_sku($p['sku']);
-          if ($existing) { $created[] = (int) $existing; continue; }
+        $sku = !empty($p['sku']) ? (string) $p['sku'] : sanitize_title($p['name']);
+        $existingId = $sku ? wc_get_product_id_by_sku($sku) : 0;
+        if (!$existingId) {
+          $found = get_page_by_path(sanitize_title($p['name']), OBJECT, 'product');
+          if ($found) $existingId = $found->ID;
         }
-        $prod = new WC_Product_Simple();
-        $prod->set_name($p['name']);
-        if (!empty($p['sku'])) $prod->set_sku($p['sku']);
-        $prod->set_regular_price((string) $p['price']);
-        if (isset($p['salePrice']) && $p['salePrice'] !== null) $prod->set_sale_price((string) $p['salePrice']);
-        $prod->set_description($p['description'] ?? '');
-        $prod->set_short_description($p['shortDescription'] ?? '');
+        if ($existingId) {
+          $prod = wc_get_product($existingId);
+          if (!$prod) { $prod = new WC_Product_Simple(); $created++; }
+          else { $updated++; }
+        } else {
+          $prod = new WC_Product_Simple();
+          $created++;
+        }
+
+        $prod->set_name((string) $p['name']);
+        $prod->set_sku($sku);
+        $prod->set_regular_price((string) (float) $p['price']);
+        if (isset($p['salePrice']) && $p['salePrice'] !== null) {
+          $prod->set_sale_price((string) (float) $p['salePrice']);
+        } else {
+          $prod->set_sale_price('');
+        }
+        $prod->set_description((string) ($p['description'] ?? ''));
+        $prod->set_short_description((string) ($p['shortDescription'] ?? ''));
         $prod->set_status('publish');
         $prod->set_catalog_visibility('visible');
         if (isset($p['stock']) && $p['stock'] !== null) {
@@ -130,6 +143,7 @@ export function makeWooApi(wp, storeDirPath, imagePack) {
         }
         $catIds = [];
         foreach (($p['categories'] ?? []) as $c) {
+          $c = (string) $c;
           if (!isset($catCache[$c])) {
             $term = term_exists($c, 'product_cat');
             if (!$term || is_wp_error($term)) {
@@ -141,62 +155,96 @@ export function makeWooApi(wp, storeDirPath, imagePack) {
           if ($catCache[$c]) $catIds[] = $catCache[$c];
         }
         if ($catIds) $prod->set_category_ids($catIds);
-        $created[] = $prod->save();
+        $savedId = $prod->save();
+        $hasImage = (bool) $prod->get_image_id();
+
+        $items[] = [
+          'id' => (int) $savedId,
+          'needsImage' => !$hasImage
+        ];
       }
-      echo json_encode(['created' => $created]);
+      echo json_encode(['created' => $created, 'updated' => $updated, 'items' => $items]);
     `;
     const out = await evalWithJsonPayload('products', products, phpBody);
     const start = out.indexOf('{');
     const result = JSON.parse(out.slice(start, out.lastIndexOf('}') + 1));
     if (result.error) throw new Error(`Product import failed: ${result.error}`);
-    if (!result.created?.length) throw new Error('Product import produced zero products.');
-    log.info(`Imported ${result.created.length} products.`);
+    if (!result.items?.length) throw new Error('Product import produced zero products.');
 
-    for (const [i, productId] of result.created.entries()) {
-      const url = productImage(i + 1);
-      try {
-        await wp.run(['media', 'import', url, '--post_id=' + productId, '--featured_image', '--title=' + (products[i]?.name ?? 'product')]);
-      } catch (err) {
-        log.warn(`Featured image failed for product #${productId} (${url}): ${err.message.slice(0, 120)}`);
+    log.info(`Products reconciled: ${result.created} created, ${result.updated} updated (${result.items.length} total).`);
+
+    for (const [i, item] of result.items.entries()) {
+      if (item.needsImage) {
+        const url = productImage(i + 1);
+        try {
+          await wp.run([
+            'media', 'import', url,
+            '--post_id=' + item.id,
+            '--featured_image',
+            '--user=1',
+            '--title=' + (products[i]?.name ?? 'product')
+          ]);
+        } catch (err) {
+          log.warn(`Featured image failed for product #${item.id} (${url}): ${err.message.slice(0, 120)}`);
+        }
       }
     }
 
-    return result.created;
+    return result.items.map((it) => it.id);
   }
 
+  // FIX-011: Idempotent shipping zone configuration (re-use zone by name, reset methods/locations)
   async function configureShipping(zones) {
     if (!zones?.length) return;
     const phpBody = `
       $count = 0;
+      $existingZones = WC_Shipping_Zones::get_zones();
+      $zoneMap = [];
+      foreach ($existingZones as $ez) {
+        $zoneMap[$ez['zone_name']] = (int) $ez['zone_id'];
+      }
+
       foreach ($payload as $z) {
-        $zone = new WC_Shipping_Zone();
-        $zone->set_zone_name($z['name']);
-        $zoneId = $zone->save();
-        $zone = new WC_Shipping_Zone($zoneId);
+        $zoneName = (string) $z['name'];
+        if (isset($zoneMap[$zoneName])) {
+          $zoneId = $zoneMap[$zoneName];
+          $zone = new WC_Shipping_Zone($zoneId);
+          $zone->set_locations([]);
+          foreach ($zone->get_shipping_methods() as $m) {
+            $zone->delete_shipping_method($m->instance_id);
+          }
+        } else {
+          $zone = new WC_Shipping_Zone();
+          $zone->set_zone_name($zoneName);
+          $zoneId = $zone->save();
+          $zone = new WC_Shipping_Zone($zoneId);
+        }
+
         foreach (($z['countries'] ?? []) as $cc) {
-          $zone->add_location(strtoupper($cc), 'country');
+          $zone->add_location(strtoupper((string) $cc), 'country');
         }
         foreach (($z['methods'] ?? []) as $m) {
-          $methodId = str_replace('-', '_', $m['type']);
+          $methodId = str_replace('-', '_', (string) $m['type']);
           $instanceId = $zone->add_shipping_method($methodId);
           if (!$instanceId) continue;
           $settings = [];
           if ($m['type'] === 'flat-rate') {
-            $settings['title'] = $m['title'] ?? 'Flat rate';
+            $settings['title'] = (string) ($m['title'] ?? 'Flat rate');
             $settings['tax_status'] = 'none';
-            $settings['cost'] = (string) ($m['cost'] ?? 0);
+            $settings['cost'] = (string) (float) ($m['cost'] ?? 0);
           } elseif ($m['type'] === 'free-shipping') {
-            $settings['title'] = $m['title'] ?? 'Free shipping';
+            $settings['title'] = (string) ($m['title'] ?? 'Free shipping');
             if (isset($m['minOrderForFree']) && $m['minOrderForFree'] !== null) {
               $settings['requires'] = 'min_amount';
-              $settings['min_amount'] = (string) $m['minOrderForFree'];
+              $settings['min_amount'] = (string) (float) $m['minOrderForFree'];
             }
           } elseif ($m['type'] === 'local-pickup') {
-            $settings['title'] = $m['title'] ?? 'Local pickup';
+            $settings['title'] = (string) ($m['title'] ?? 'Local pickup');
           }
           update_option('woocommerce_' . $methodId . '_' . $instanceId . '_settings', $settings);
           $count++;
         }
+        $zone->save();
       }
       echo 'shipping-zones-ok:' . $count;
     `;
@@ -206,6 +254,12 @@ export function makeWooApi(wp, storeDirPath, imagePack) {
     log.info(`Shipping configured: ${zones.length} zone(s), ${methodCount} method(s).`);
   }
 
-  return { init, configureGeneral, configureTax, configurePayments, importProducts, configureShipping };
+  return {
+    init,
+    configureGeneral,
+    configureTax,
+    configurePayments,
+    importProducts,
+    configureShipping
+  };
 }
-

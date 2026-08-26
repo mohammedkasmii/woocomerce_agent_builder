@@ -52,6 +52,7 @@
         "properties": {
           "title": { "type": "string", "maxLength": 80 },
           "slug": { "type": "string", "pattern": "^[a-z0-9-]*$", "maxLength": 80 },
+          "home": { "type": "boolean" },
           "sections": {
             "type": "array",
             "items": {
@@ -68,8 +69,7 @@
                     "testimonial-row",
                     "faq-accordion",
                     "rich-text",
-                    "cta-banner",
-                    "footer-rich"
+                    "cta-banner"
                   ]
                 },
                 "heading": { "type": "string", "maxLength": 120 },
@@ -141,8 +141,11 @@
       "required": ["gateway", "mode"],
       "additionalProperties": false,
       "properties": {
-        "gateway": { "enum": ["stripe", "paypal", "cod"] },
-        "mode": { "enum": ["sandbox", "live"] }
+        "gateway": {
+          "enum": ["stripe", "cod"],
+          "$comment": "paypal removed until an automation profile exists — re-add when ready"
+        },
+        "mode": { "enum": ["sandbox"] }
       }
     },
     "plugins": {

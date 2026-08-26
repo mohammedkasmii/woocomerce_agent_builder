@@ -1,0 +1,197 @@
+{
+  "store": {
+    "name": "Velora Skincare",
+    "tagline": "Small-batch organic skincare for radiant women.",
+    "currency": "USD",
+    "locale": "en_US",
+    "country": "US"
+  },
+  "brand": {
+    "colors": {
+      "primary": "#8A9A8A",
+      "secondary": "#F5F5DC",
+      "background": "#FDFDF7",
+      "text": "#333333"
+    },
+    "fontHeading": "Playfair Display",
+    "fontBody": "Lora",
+    "tone": "calm and trustworthy"
+  },
+  "pages": [
+    {
+      "title": "Home",
+      "home": true,
+      "sections": [
+        {
+          "pattern": "hero-split",
+          "heading": "Discover Velora Skincare",
+          "body": "Small-batch organic skincare crafted with natural ingredients for radiant, healthy skin.",
+          "ctaLabel": "Shop Now"
+        },
+        {
+          "pattern": "product-grid-3",
+          "heading": "Our Bestsellers"
+        },
+        {
+          "pattern": "category-tiles",
+          "heading": "Shop by Category"
+        },
+        {
+          "pattern": "testimonial-row",
+          "heading": "What Our Customers Say"
+        },
+        {
+          "pattern": "cta-banner",
+          "heading": "Embrace Natural Beauty",
+          "body": "Experience the gentle power of nature with Velora Skincare.",
+          "ctaLabel": "Explore All Products"
+        }
+      ]
+    },
+    {
+      "title": "Shop",
+      "slug": "shop",
+      "sections": [
+        {
+          "pattern": "product-grid-3",
+          "heading": "Our Products"
+        }
+      ]
+    },
+    {
+      "title": "About Us",
+      "slug": "about-us",
+      "sections": [
+        {
+          "pattern": "rich-text",
+          "heading": "Our Story",
+          "body": "Velora Skincare is dedicated to creating high-quality, small-batch organic skincare products for women aged 25-40. We believe in the power of natural ingredients and a minimalist approach to beauty, fostering a calm and trustworthy experience for our customers."
+        }
+      ]
+    },
+    {
+      "title": "Contact Us",
+      "slug": "contact-us",
+      "sections": [
+        {
+          "pattern": "rich-text",
+          "heading": "Get in Touch",
+          "body": "Have questions or need assistance? Our team is here to help. Please reach out to us via email or through the contact form below."
+        }
+      ]
+    }
+  ],
+  "products": [
+    {
+      "name": "Rose Hydrating Serum",
+      "price": 34,
+      "stock": 50,
+      "categories": [
+        "Serums"
+      ],
+      "description": "A deeply hydrating serum infused with organic rose extract to soothe and replenish your skin.",
+      "shortDescription": "Hydrating serum with organic rose extract."
+    },
+    {
+      "name": "Sea Buckthorn Cleansing Balm",
+      "price": 28,
+      "stock": 65,
+      "categories": [
+        "Cleansers"
+      ],
+      "description": "Melt away impurities with this nourishing cleansing balm, rich in sea buckthorn oil for a radiant glow.",
+      "shortDescription": "Nourishing cleansing balm for a radiant glow."
+    },
+    {
+      "name": "Ceramide Repair Cream",
+      "price": 42,
+      "salePrice": 36,
+      "stock": 40,
+      "categories": [
+        "Moisturizers"
+      ],
+      "description": "Restore your skin's barrier with our ceramide-rich cream, designed for deep repair and hydration.",
+      "shortDescription": "Repairing cream with ceramides for deep hydration."
+    },
+    {
+      "name": "Green Tea Toner",
+      "price": 24,
+      "stock": 80,
+      "categories": [
+        "Toners"
+      ],
+      "description": "Balance and refresh your skin with this antioxidant-rich green tea toner, perfect for daily use.",
+      "shortDescription": "Antioxidant-rich toner to balance and refresh."
+    },
+    {
+      "name": "Squalane Night Oil",
+      "price": 38,
+      "stock": 30,
+      "categories": [
+        "Serums"
+      ],
+      "description": "Wake up to supple skin with our pure squalane night oil, providing intense moisture without greasiness.",
+      "shortDescription": "Pure squalane oil for intense overnight moisture."
+    },
+    {
+      "name": "Oat Calm Mask",
+      "price": 26,
+      "stock": 45,
+      "categories": [
+        "Masks"
+      ],
+      "description": "Soothe and calm irritated skin with this gentle oat mask, leaving your complexion soft and comforted.",
+      "shortDescription": "Gentle oat mask to soothe and calm skin."
+    }
+  ],
+  "shippingZones": [
+    {
+      "name": "US & Canada",
+      "countries": [
+        "US",
+        "CA"
+      ],
+      "methods": [
+        {
+          "type": "flat-rate",
+          "title": "Standard Shipping",
+          "cost": 6
+        },
+        {
+          "type": "free-shipping",
+          "title": "Free Shipping",
+          "minOrderForFree": 60
+        }
+      ]
+    }
+  ],
+  "tax": {
+    "enabled": true,
+    "pricesIncludeTax": false,
+    "ratePercent": 5,
+    "rateName": "Sales Tax"
+  },
+  "payments": {
+    "gateway": "stripe",
+    "mode": "sandbox"
+  },
+  "plugins": [
+    "woocommerce",
+    "woocommerce-gateway-stripe",
+    "wordpress-seo",
+    "wp-mail-smtp",
+    "woocommerce-services"
+  ],
+  "seo": {
+    "metaTitle": "Velora Skincare | Organic & Natural Beauty",
+    "metaDescription": "Discover Velora Skincare's small-batch organic products for radiant, healthy skin. Natural ingredients, calm and trustworthy."
+  },
+  "legal": {
+    "policyPages": [
+      "privacy-policy",
+      "terms-of-service",
+      "shipping-policy",
+      "refund-policy"
+    ]
+  }
+}

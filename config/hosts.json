@@ -12,23 +12,22 @@
       "id": "ssh-wpcli",
       "label": "SSH host with WP-CLI + MySQL",
       "requirements": ["ssh", "wp-cli", "mysql", "php>=8.1"],
-      "supported": true,
-      "preflight": ["ssh-connect", "wp-cli-present", "php-version", "db-credentials"],
-      "notes": "First-class production profile for v0."
+      "supported": false,
+      "notes": "Adapter not implemented — see REPAIR-PLAN FIX-052."
     },
     {
       "id": "managed-host-api",
       "label": "Managed host with deploy API",
       "requirements": ["host-api-token"],
       "supported": false,
-      "notes": "Reserved: Kinsta/WPEngine APIs evaluated later."
+      "notes": "Adapter not implemented — see REPAIR-PLAN FIX-052. Reserved: Kinsta/WPEngine APIs evaluated later."
     },
     {
       "id": "export-only",
       "label": "Unsupported host (export bundle)",
       "requirements": [],
-      "supported": true,
-      "notes": "Produces DB dump + wp-content tarball + manual setup script. No autonomous deployment claim."
+      "supported": false,
+      "notes": "Not yet built. Will produce DB dump + wp-content tarball + manual setup script — see REPAIR-PLAN FIX-052."
     }
   ]
 }

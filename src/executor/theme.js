@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
+import { makeEvalPayload } from './php-eval.js';
 
 const exec = promisify(execFile);
 
@@ -15,7 +16,7 @@ const GOOGLE_FONTS = {
   Lora: 'Lora:wght@400;500;600'
 };
 
-export function makeTheme(wp, storeDirPath, imagePack) {
+export function makeTheme(wp, storeDirPath) {
   const composeFile = join(storeDirPath, 'docker-compose.yml');
 
   const fontImport = (heading, body) => {
@@ -176,6 +177,7 @@ Text Domain: storeforge
       .replace(/>/g, '&gt;');
 
   async function ensureNavigation(spec) {
+    const { evalWithJsonPayload } = makeEvalPayload(storeDirPath, wp);
     const links = [
       { label: 'Home', url: '/' },
       { label: 'Shop', url: '/shop/' },
@@ -186,26 +188,28 @@ Text Domain: storeforge
           url: '/' + (pg.slug || pg.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')) + '/'
         }))
     ];
-    const content = links
-      .map((l) => `<!-- wp:navigation-link {"label":"${esc(l.label)}","url":"${l.url}","kind":"custom"} /-->`)
-      .join('\n');
-    const php = `
+    const phpBody = `
+      $blocks = '';
+      foreach ($payload['links'] as $l) {
+        $label = esc_attr((string) $l['label']);
+        $url   = esc_url((string) $l['url']);
+        $blocks .= '<!-- wp:navigation-link {"label":"' . $label . '","url":"' . $url . '","kind":"custom"} /-->' . "\\n";
+      }
       $nav = get_posts(['post_type' => 'wp_navigation', 'title' => 'StoreForge Primary', 'numberposts' => 1]);
-      $content = ${JSON.stringify(content)};
       if ($nav) {
         $id = $nav[0]->ID;
-        wp_update_post(['ID' => $id, 'post_content' => $content]);
+        wp_update_post(['ID' => $id, 'post_content' => $blocks]);
       } else {
         $id = wp_insert_post([
           'post_type' => 'wp_navigation',
           'post_title' => 'StoreForge Primary',
           'post_status' => 'publish',
-          'post_content' => $content
+          'post_content' => $blocks
         ]);
       }
       echo (int) $id;
     `;
-    const out = await wp.run(['eval', php]);
+    const out = await evalWithJsonPayload('nav', { links }, phpBody);
     const id = Number(out.trim().split('\n').pop());
     if (!id) throw new Error('Failed to create navigation menu.');
     return id;
@@ -293,21 +297,13 @@ Text Domain: storeforge
 
     const tarPath = join(storeDirPath, 'sf-theme.tar');
     await exec('tar', ['-cf', tarPath, '-C', buildDir, '.'], { windowsHide: true });
-    await exec('docker', ['compose', '-f', composeFile, 'cp', tarPath, 'wp:/var/www/html/sf-theme.tar'], { windowsHide: true });
+    await exec('docker', ['compose', '-f', composeFile, 'cp', tarPath, 'wp:/tmp/sf-theme.tar'], { windowsHide: true });
 
-    const runSh = (cmd) =>
-      new Promise((resolve, reject) => {
-        execFile(
-          'docker',
-          ['compose', '-f', composeFile, 'run', '--rm', 'wpcli', 'sh', '-c', cmd],
-          { windowsHide: true },
-          (err, stdout) => (err ? reject(err) : resolve(stdout))
-        );
-      });
-
-    await runSh(
-      `mkdir -p /var/www/html/wp-content/themes/${THEME_SLUG} && tar -xf /var/www/html/sf-theme.tar -C /var/www/html/wp-content/themes/${THEME_SLUG} && rm /var/www/html/sf-theme.tar`
-    );
+    await exec('docker', [
+      'compose', '-f', composeFile, 'exec', '-T', 'wp',
+      'sh', '-c',
+      `mkdir -p /var/www/html/wp-content/themes/${THEME_SLUG} && tar -xf /tmp/sf-theme.tar -C /var/www/html/wp-content/themes/${THEME_SLUG} && rm -f /tmp/sf-theme.tar && chown -R 33:33 /var/www/html/wp-content/themes/${THEME_SLUG}`
+    ], { windowsHide: true });
 
     await wp.run(['theme', 'activate', THEME_SLUG]);
     if (spec.store.name) await wp.optionUpdate('blogname', spec.store.name);

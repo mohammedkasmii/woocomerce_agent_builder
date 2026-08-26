@@ -20,7 +20,8 @@ export function makeWpCli(storeDirPath) {
       const { stdout } = await raw(args);
       return stdout;
     } catch (err) {
-      const e = new Error(`wp ${args.join(' ')} failed: ${err.stderr || err.message}`);
+      const safeArgs = args.map((a) => /--[\w-]*password=/i.test(a) ? a.replace(/=.*/, '=[REDACTED]') : a);
+      const e = new Error(`wp ${safeArgs.join(' ')} failed: ${err.stderr || err.message}`);
       e.step = `wp:${args[0]}`;
       throw e;
     }
@@ -61,14 +62,28 @@ export function makeWpCli(storeDirPath) {
     return tryRun(['plugin', 'is-installed', slug]);
   }
 
-  async function pluginInstall(slug, { activate = true } = {}) {
-    if (!(await isPluginInstalled(slug))) {
-      await run(['plugin', 'install', slug]);
+  async function pluginInstall(slug, { version, activate = true } = {}) {
+    const installed = await isPluginInstalled(slug);
+    if (!installed) {
+      const args = ['plugin', 'install', slug];
+      if (version) args.push('--version=' + version);
+      await run(args);
+    } else if (version) {
+      const current = await getPluginVersion(slug);
+      if (current && current !== version) {
+        await run(['plugin', 'install', slug, '--version=' + version, '--force']);
+      }
     }
+
     if (activate) {
       await run(['plugin', 'activate', slug]);
     }
-    return getPluginVersion(slug);
+
+    const finalVer = await getPluginVersion(slug);
+    if (version && finalVer && finalVer !== version) {
+      throw new Error(`Plugin "${slug}" version drift: expected pinned version ${version}, but got ${finalVer}`);
+    }
+    return finalVer;
   }
 
   async function getPluginVersion(slug) {

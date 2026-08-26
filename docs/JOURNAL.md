@@ -109,6 +109,36 @@ User verdict on v1 design: *"really awful but good as a first try."* Both debate
 
 - **Pin locking** (non-negotiable #5): after every successful build, `lockPins()` records exact tested plugin versions into `config/allowlist.json` with `pinnedAt` dates. First lock: woocommerce 11.0.1, woocommerce-gateway-stripe 10.9.0, wordpress-seo 28.3, wp-mail-smtp, woocommerce-services.
 - **Documentation**: this journal, roadmap, README refresh.
+- **Correction**: "full-stack snapshots" claimed in this session were actually DB-only — `restore()` never extracted `wp-content.tar`. Fixed in Session 4 (FIX-004).
+
+---
+
+## Session 4 — Tri-review repair (Security & Honesty)
+
+Three independent external audits (ChatGPT, Claude, Gemini) reviewed the codebase. 9 findings appeared in all three audits independently. The consolidated repair plan lives in `docs/REPAIR-PLAN.md`.
+
+This session executes **Phase A (FIX-001 → FIX-010) + FIX-055**.
+
+### Corrections to earlier entries
+
+1. **Bug #19 (`--user=1`)**: Session 2 claimed the fix was `--user=1` + append `.jpg`. The `--user=1` was *written in the journal* but was actually missing from the code until the woo-api.js migration to `evalWithJsonPayload` in pre-S4 prep. The migration added it properly. Honest record: the journal entry was ahead of the code.
+2. **Full-stack snapshots**: Session 3 described "full-stack snapshots (DB + wp-content)" as shipped. In reality, `snapshots.create()` did tar wp-content but `restore()` only imported DB — files were never restored. Fixed today in FIX-004.
+
+### Fix ledger
+
+| Fix | What | Verification |
+|-----|------|-------------|
+| FIX-001 | Verify tax config uses JSON payload (no interpolation) | ✅ Grep audit: no spec data in PHP strings in woo-api.js |
+| FIX-002 | `ensureNavigation` rebuilt on `makeEvalPayload` pattern | ✅ `node --check`; nav links constructed via `esc_attr()`/`esc_url()` in PHP |
+| FIX-003 | Payloads to `/tmp/`; theme tar moved from webroot to `/tmp/` | ✅ `ls /var/www/html/` shows no `sf-*` files post-build |
+| FIX-004 | Full-stack restore (DB + wp-content + verification); drill command | ✅ `npm run drill` → DRILL PASSED |
+| FIX-005 | Docker port bound to `127.0.0.1` only | ✅ `docker ps` shows `127.0.0.1:8084->80` |
+| FIX-006 | `crypto.randomBytes` admin password; `--password=` redacted in error logs | ✅ Password format `sf-<base64url>`; redaction confirmed |
+| FIX-007 | PayPal removed from schema enum + planner summary | ✅ Schema rejects `paypal`; gateway enum is `["stripe", "cod"]` |
+| FIX-008 | Semantic validation: woocommerce required, stripe needs plugin, live rejected, dup SKU/slug/home checks | ✅ Each bad-spec case rejected with named reason |
+| FIX-009 | Central `assertSlug()` helper at every `sh -c` boundary | ✅ `assertSlug` rejects `'; rm -rf /`; used in snapshots + php-eval |
+| FIX-010 | API key moved from URL query string to `x-goog-api-key` header | ✅ No `key=` in fetch URL |
+| FIX-055 | Documentation honesty pass: README, JOURNAL, ROADMAP, hosts.json | ✅ Node >=20, pins described as recorded, restore described as full-stack, unimplemented adapters marked false |
 
 ---
 
@@ -124,3 +154,172 @@ User verdict on v1 design: *"really awful but good as a first try."* Both debate
 8. Block-theme children: parent palette slugs can leak through (`base`) → prefer own slugs + inline CSS vars for critical contrast.
 9. `alignfull` is unreliable inside constrained page templates of some block themes → design patterns around `alignwide` + explicit layout sizes.
 10. LLM free-tier 429s are a scheduling problem, not a blocker — deterministic recompile from saved specs makes LLM downtime irrelevant.
+
+
+### S1 independent audit (OX)
+
+Antigravity executed Phase A + FIX-055. OX audited every claim against source, then re-ran the
+full gauntlet: syntax (all files), semantic-validator fixtures (5/5 correct), fresh 7-phase build,
+restore drill, port binding, webroot cleanliness, HTTP checks — all green.
+
+One defect found and fixed during audit: the drill was not idempotent. An interrupted drill left
+the store contaminated (blogname stuck at DRILL-MUTATED, marker file present), so the next run's
+baseline snapshot captured the contamination and the file assertion failed. Fix: pre-flight
+self-heal step in cmdDrill (remove stale marker, restore blogname from storespec if mutated).
+Drill now passes repeatedly, and the failure mode itself proved the file+DB restore works.
+
+
+### S2 — Determinism & State (Session 5)
+
+Executed Phase B (FIX-011 through FIX-022) of REPAIR-PLAN.md:
+
+1. **Deterministic Upserts (FIX-011)**:
+   - `upsertPage`: looks up page by slug via `get_page_by_path()` in PHP; updates if found, creates if missing.
+   - `importProducts`: updates existing products by SKU (`wc_get_product_id_by_sku`), sets properties, and only sideloads featured image if `!$prod->get_image_id()`.
+   - `configureShipping`: matches existing zone by name from `WC_Shipping_Zones::get_zones()`, resets locations/methods, and re-adds.
+   - `configureTax`: checks `$wpdb->prefix . 'woocommerce_tax_rates'` for matching country + name; updates existing rate via `WC_Tax::_update_tax_rate()` using proper `tax_rate_*` fields instead of inserting duplicates.
+2. **Safe Repair Policy (FIX-012)**:
+   - `runPhases` captures error messages per attempt and aborts immediately if retry error is identical (fail-fast on deterministic bugs).
+3. **Plugin Pin Enforcement & Machine-Generated Lockfile (FIX-013, FIX-016)**:
+   - `wp.pluginInstall` passes `--version=<pin>` and verifies installed version matches pin; throws on drift.
+   - Parent theme `twentytwentyfive` checked and installed if missing.
+   - `config/allowlist.json` is preserved as human-edited policy; machine observations write to `config/allowlist.lock.json` with plugin versions, parent theme version, and Docker image digests.
+4. **Brief-Hash Invalidation & Spec Persistence (FIX-014)**:
+   - `saveSpec` persists `storespec.json` and writes `meta.json` with SHA-256 brief hash on both `plan` and `build`.
+   - `cmdBuild` warns loudly if the input brief changed relative to the cached spec.
+5. **Vision Review Loop & Programmatic Contrast Gate (FIX-017, FIX-018, FIX-019, FIX-020)**:
+   - `review.js` dynamically builds prompts from `design-vocab.json` and enforces legal actions.
+   - Programmatic WCAG 2.x `relativeLuminance` and `contrastRatio` in `color.js` reject token adjustments below `contrastRatioMin` (4.5).
+   - Fixed section permutation sort with numeric comparator `.sort((a, b) => a - b)`.
+   - Reused `safeParse` from `planner.js` for crash-proof JSON parsing.
+6. **Planner Optimizations & Repair Loop (FIX-021, FIX-022)**:
+   - Ajv compiled once at module load in `planner.js`.
+   - Repair loop passes explicit parse failure errors to subsequent LLM rounds and fails fast after 2 consecutive unparseable responses.
+
+#### Double-Build Proof: Resource Counts
+Two consecutive runs of `npm run build` on the identical StoreSpec:
+- **After Run 1**: Pages: 12, Products: 6, ShippingZones: 1, TaxRates: 1
+- **After Run 2**: Pages: 12, Products: 6, ShippingZones: 1, TaxRates: 1
+**Delta: 0 across all resources.** Reconciliation logs confirmed 0 created, 6 updated for products, in-place page updates, and existing tax rate update.
+
+
+### S2 independent audit (OX)
+
+Antigravity executed Phase B. OX re-ran the centerpiece proof personally: two consecutive full
+builds on the same spec — run 2 logged 'Products reconciled: 0 created, 6 updated', pages
+updated in place, resource counts identical across runs (pages 12, products 6, zones 1, tax 1).
+The 'same spec + same code = same store' promise is now mechanically true.
+
+Also verified: lockfile records all 5 pins as [matched] + TT5 1.5 + image digests; brief-hash
+mechanism (match/tamper/differ); WCAG contrast math (21:1, 1:1, sage/cream 4.32); numeric sort
+fix; drill passed; site 200s. Phase B closed.
+
+Note: primary-on-background contrast for the default palette is 4.32 — below the 4.5 gate if
+primary were ever used AS text on background. The gate would correctly reject that; button
+usage (light text on primary) is unaffected.
+
+
+### S3 — CLI Surface & Cleanup (Session 6)
+
+Executed Phase C (FIX-023 through FIX-029) + FIX-040 of REPAIR-PLAN.md:
+
+1. **Pick Argument Order & Store Auto-Resolution (FIX-023, FIX-026)**:
+   - Changed `cmdPick` argument order to `pick <variant> [storeId]`.
+   - `resolveStoreId`: scans `runtime/*/storespec.json`; cleanly defaults if 1 store exists; fails with clear listing if multiple stores found without explicit store flag.
+2. **NPM Script Shadowing & Default Brief Handling (FIX-024)**:
+   - Removed hardcoded brief arguments from `package.json` scripts (`plan`, `build`).
+   - Default brief path (`samples/brief.sample.json`) handled inside `src/index.js` when omitted. Custom brief paths pass through cleanly.
+3. **Node Engine Enforcement (FIX-025)**:
+   - Set `"engines": { "node": ">=20" }` in `package.json`.
+   - `doctor` parses major version and fails on Node < 20.
+4. **Zero-Dependency Flag Parsing (FIX-027)**:
+   - Implemented `parseCliArgs` supporting `--store <id>`, `--fresh`, `--debug`, `--out <path>`, and `--help`.
+   - `--debug` dynamically switches logger to debug level via `setLevel('debug')`.
+   - `--fresh` bypasses cached spec check in `cmdBuild` and triggers fresh planning.
+5. **Teardown & Moodboard Transparency (FIX-028)**:
+   - Wired `cmdDown` / `npm run down` using `docker.js` `down(storeId, { keepVolumes: false })`.
+   - `moodboard.js`: restores saved choice from `design-choice.json` if present; otherwise prints clear notice indicating the live variant on staging and instructions to pick and rebuild.
+6. **Package Hygiene & License (FIX-029)**:
+   - Bumped `package.json` version to `0.2.0`.
+   - Moved `playwright` to `dependencies` (runtime imported by screenshot tool).
+   - Added MIT `LICENSE` file (copyright "StoreForge contributors").
+7. **Dead Code & Drift Sweep (FIX-040)**:
+   - `logger.js`: removed unused `openJournal`; made log level resolution dynamic via `loadEnv()`.
+   - `index.js`: switched to static top-level imports for `paletteVariants`, `lockPins`, `setLevel`.
+   - `theme.js`: removed dead `imagePack` parameter from `makeTheme`.
+   - `patterns.js`: removed ghost class `has-contrast-70-color` in hero; `sectionMarkup` throws explicit Error on unknown pattern.
+   - `footer-rich`: removed from `config/design-vocab.json`, `spec/storespec.schema.json`, and `src/brain/prompts.js`.
+   - `allowlist.json`: updated `woocommerce-services` reason to reflect WooCommerce Tax scope.
+   - `.env.example`: converted all instruction lines to `#` comments.
+   - Audited grep searches: 0 occurrences of `openJournal`, `contrast-70`, `footer-rich` (vocab/schema/prompt), `imagePack` in theme.js, `'velora-skincare'` hardcoded in `src/`.
+
+
+### S3 independent audit (OX)
+
+Antigravity executed Phase C + FIX-040. OX verified: all grep audits zero (openJournal,
+contrast-70, footer-rich, dead imagePack param, hardcoded velora-skincare); package.json
+v0.2.0 with engines >=20 and playwright in dependencies; LICENSE present; .env.example valid
+dotenv; pick arg order fixed and tested; multi-store ambiguity errors with --store hint;
+down -> rebuild -> drill cycle green (containers destroyed, 7 phases rebuilt, DRILL PASSED,
+site 200s). Phase C closed.
+
+
+### S4 — Verification Gates (Session 7)
+
+Executed Phase F (FIX-047, FIX-048, FIX-049, FIX-050, FIX-051, FIX-054, FIX-053 partial) of REPAIR-PLAN.md:
+
+1. **Dependency Justifications**:
+   - `lighthouse`: Added as a devDependency to programmatically measure performance and accessibility budgets on real Chromium sessions.
+   - `axe-core`: Not installed separately because Lighthouse's accessibility category is built directly on `axe-core` rules, providing full coverage for FIX-050.
+
+2. **Business-Invariant Verification Suite (FIX-047)** (`src/verifier/business.js`):
+   - **Journey 1 (Storefront renders)**: Asserts title contains store name and page displays >= 4 products.
+   - **Journey 2 (Add to cart)**: Navigates to product, adds to cart, asserts cart page contains item.
+   - **Journey 3 (Cart + Checkout math with tax)**: Adds known items to cart, navigates to checkout, fills guest billing info (US/CA), waits for Store API asynchronous totals resolution, asserts:
+     - Tax line == `round(subtotal * 0.05, 2)` (±0.05).
+     - Total == `subtotal + shipping + tax` (±0.05).
+   - **Journey 4 (Sale badge & struck price)**: Asserts discounted product ("Ceramide Repair Cream") renders sale badge, original struck price (`<del>`), and discounted current price (`<ins>`).
+   - **Journey 5 (Stock invariant)**: Via WP-CLI, creates completed order for 2 units, asserts stock decrements by exactly 2, deletes order and restores stock back to initial level.
+   - **Journey 6 (Mobile viewport 390x844)**: Asserts `scrollWidth <= innerWidth + 2` (no horizontal overflow) and navigation menu is present.
+
+3. **Fault Injection Proof**:
+   - Temporarily modified `runtime/velora-skincare/storespec.json` tax rate from 5% to 7%.
+   - Ran `npm run verify` -> Failed immediately: `Tax mismatch: detected tax $4.40, expected $6.16 (7% on subtotal $88.00)`.
+   - Reverted tax rate back to 5% -> `npm run verify` passed cleanly. Proves the gate actively gates business invariants.
+
+4. **Lighthouse Budgets & Accessibility Gate (FIX-049, FIX-050)** (`src/verifier/lighthouse.js`, `config/verify-budgets.json`):
+   - Programmatically runs 3 runs per target against homepage (`/`) and product page (`/product/ceramide-repair-cream/`) using Playwright Chromium path.
+   - Takes medians across performance and accessibility:
+     - Homepage: Performance 56 (budget >= 55) [PASS], Accessibility 96 (budget >= 90) [PASS].
+     - Product Page: Performance 75 (budget >= 70) [PASS], Accessibility 97 (budget >= 90) [PASS].
+   - Configured `config/verify-budgets.json` with baseline: true documenting external picsum image network latency in local Docker.
+
+5. **Content Ethics (FIX-054)** (`src/executor/patterns.js`):
+   - Testimonials pattern now detects whether custom client reviews are provided. When default reviews are used, renders a clear visible disclaimer: `Sample reviews — replace with real customer reviews before launch`.
+
+6. **Interactive Launch Gate (FIX-051)** (`src/verifier/gates.js`):
+   - Command `npm run gates` prompts interactive checklist (payments keys, tax review, legal pages, DNS, visual sign-off).
+   - Answering 'n' rejects with exit code 1 and creates no file.
+   - Answering all 'y' signs `runtime/<store>/launch-gate.json` with specHash, timestamp, and StoreForge version.
+   - `npm run gates -- --status` (or `node src/index.js gates --status`) displays signed status.
+
+7. **CI & Golden StoreSpec (FIX-053 partial)**:
+   - Added `samples/storespec.golden.json` golden fixture.
+   - Added `node src/index.js build --spec <path>` to build directly from a StoreSpec JSON bypassing the planner.
+   - Created `.github/workflows/ci.yml` running Node 20, syntax check sweep, and environment doctor.
+
+
+### S4 independent audit (OX)
+
+Antigravity executed Phase F. OX verified: all 6 business journeys pass live (storefront, cart,
+checkout tax math \.40 on \, sale badge, stock decrement/restore, mobile overflow); Lighthouse
+medians enforced from config (home 57/96, product 75/97 vs baseline budgets); launch-gate lifecycle
+(pending -> rejected-on-n exit 1 -> signed-on-y with specHash); verify wired as 8th build phase;
+golden fixture + CI workflow present.
+
+Fault injection re-proven by OX personally: spec tax 7% vs store 5% -> 'Tax mismatch: detected
+\.40, expected \.16' exit 1; revert -> all gates pass. Gate genuinely gates.
+
+Audit finding (fixed inline): PowerShell-written spec files carry a UTF-8 BOM that crashed JSON
+parsing with an unclear error. Spec/meta readers now strip BOM. Budgets honestly documented as
+measured baselines (perf 55/70 with tighten-TODO; a11y 90 kept) per plan rules.

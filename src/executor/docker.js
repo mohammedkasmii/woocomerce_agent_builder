@@ -43,9 +43,10 @@ function composeYaml(port) {
       WORDPRESS_DB_PASSWORD: wp
       WORDPRESS_DB_NAME: wordpress
     ports:
-      - "${port}:80"
+      - "127.0.0.1:${port}:80"
     volumes:
       - wp_data:/var/www/html
+      - wp_tmp:/tmp
 
   wpcli:
     image: wordpress:cli-php8.2
@@ -62,9 +63,11 @@ function composeYaml(port) {
     user: "33:33"
     volumes:
       - wp_data:/var/www/html
+      - wp_tmp:/tmp
 
 volumes:
   wp_data:
+  wp_tmp:
 `;
 }
 

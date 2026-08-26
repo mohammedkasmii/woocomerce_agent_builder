@@ -1,5 +1,7 @@
 # StoreForge Roadmap
 
+> **Execution now follows [`docs/REPAIR-PLAN.md`](REPAIR-PLAN.md)** — the consolidated fix list from three independent audits.
+
 Status: **v0.2** — full pipeline works end-to-end; design system v3 shipped; trust-hardening in progress.
 
 ---

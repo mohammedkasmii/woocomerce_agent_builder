@@ -1,0 +1,15 @@
+{
+  "$comment": "Lighthouse verification budgets. Target is perf >= 80, a11y >= 90. Baseline performance reflects local Docker environment + external picsum image fetches (TODO: tighten to 80 after curated local image pack in Phase F FIX-054).",
+  "baseline": true,
+  "runsPerTarget": 3,
+  "pages": {
+    "home": {
+      "performance": 55,
+      "accessibility": 90
+    },
+    "product": {
+      "performance": 70,
+      "accessibility": 90
+    }
+  }
+}

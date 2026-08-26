@@ -13,7 +13,7 @@ export function loadEnv() {
   if (cached) return cached;
   const out = {};
   for (const [k, v] of Object.entries(process.env)) {
-    if (k.startsWith('GEMINI_') || k.startsWith('STOREFORGE_')) out[k] = v;
+    if (k.startsWith('GEMINI_') || k.startsWith('STOREFORGE_') || k.startsWith('OLLAMA_')) out[k] = v;
   }
   if (existsSync(ENV_PATH)) {
     for (const line of readFileSync(ENV_PATH, 'utf8').split(/\r?\n/)) {
