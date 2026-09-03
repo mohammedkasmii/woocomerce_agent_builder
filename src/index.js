@@ -1,4 +1,4 @@
-import { readFileSync, existsSync, readdirSync } from 'node:fs';
+﻿import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -48,6 +48,8 @@ function parseCliArgs(rawArgv) {
       flags.debug = true;
     } else if (a === '--fresh') {
       flags.fresh = true;
+    } else if (a === '--fast') {
+      flags.fast = true;
     } else if (a === '--status') {
       flags.status = true;
     } else if (a === '--store') {
@@ -98,7 +100,7 @@ async function main() {
     case 'down':
       return cmdDown(cmdArgs[0] || flags.store);
     case 'verify':
-      return cmdVerify(cmdArgs[0] || flags.store);
+      return cmdVerify(cmdArgs[0] || flags.store, flags);
     case 'gates':
       return cmdGates(cmdArgs[0] || flags.store, flags);
     case 'screenshot':
@@ -255,7 +257,7 @@ async function cmdBuild(briefPath, buildFlags = {}) {
       if (meta?.briefHash) {
         const currentHash = getBriefHash(brief);
         if (currentHash !== meta.briefHash) {
-          console.warn('\n⚠️  [WARN] Brief has changed since StoreSpec was generated!');
+          console.warn('\nâš ï¸  [WARN] Brief has changed since StoreSpec was generated!');
           console.warn(`         Brief hash: ${currentHash.slice(0, 12)}... vs cached spec: ${meta.briefHash.slice(0, 12)}...`);
           console.warn('         Continuing with cached StoreSpec. To replan from updated brief, run:');
           console.warn(`         node src/index.js plan ${briefPath} (or node src/index.js build --fresh)\n`);
@@ -327,7 +329,7 @@ async function cmdBuild(briefPath, buildFlags = {}) {
     const woo = makeWooApi(wp, dir, imagePack);
     const snapshots = makeSnapshots(dir);
 
-    const { completed } = await runPhases({ storeId, spec, wp, woo, snapshots, url });
+    const { completed } = await runPhases({ storeId, spec, wp, woo, snapshots, url, fast: !!flags.fast });
     await lockPins(wp);
     console.log(`\nBuild complete. Phases executed: ${completed.join(', ')}`);
     console.log(`Store URL: ${url}`);
@@ -345,7 +347,7 @@ async function cmdBuild(briefPath, buildFlags = {}) {
   }
 }
 
-async function cmdVerify(storeIdArg) {
+async function cmdVerify(storeIdArg, flags = {}) {
   const { id, dir } = resolveStoreId(storeIdArg);
   const composePath = composeFile(id);
   if (!existsSync(composePath)) {
@@ -363,8 +365,12 @@ async function cmdVerify(storeIdArg) {
   // 1. Business invariants
   await runBusinessGates({ url, storeDir: dir });
 
-  // 2. Lighthouse budgets
-  await runLighthouseBudgets({ url, storeDir: dir });
+  // 2. Lighthouse budgets (skippable with --fast for iteration loops)
+  if (flags.fast) {
+    console.log('Skipping Lighthouse audits (--fast).');
+  } else {
+    await runLighthouseBudgets({ url, storeDir: dir });
+  }
 
   console.log(`\nAll verification gates PASSED for "${id}".`);
 }
@@ -485,7 +491,7 @@ async function cmdDrill(storeIdArg) {
     'rm -f /var/www/html/wp-content/themes/storeforge-theme/drill-marker.txt'
   ], { windowsHide: true }).catch(() => {});
   const preName = (await exec('docker', [
-    'compose', '-f', composeFile, 'run', '--rm', 'wpcli', 'wp', 'option', 'get', 'blogname'
+    'compose', '-f', composeFile, 'exec', '-T', 'wpcli', 'wp', 'option', 'get', 'blogname'
   ], { windowsHide: true })).stdout.trim();
   if (preName === 'DRILL-MUTATED') {
     const specPath = join(dir, 'storespec.json');
@@ -493,7 +499,7 @@ async function cmdDrill(storeIdArg) {
       ? (JSON.parse(readFileSync(specPath, 'utf8').replace(/^\uFEFF/, '')).store?.name ?? 'Store')
       : 'Store';
     await exec('docker', [
-      'compose', '-f', composeFile, 'run', '--rm', 'wpcli',
+      'compose', '-f', composeFile, 'exec', '-T', 'wpcli',
       'wp', 'option', 'update', 'blogname', storeName
     ], { windowsHide: true });
     console.log(`  healed blogname from interrupted drill -> "${storeName}"`);
@@ -503,14 +509,14 @@ async function cmdDrill(storeIdArg) {
   await snapshots.create('drill-baseline');
 
   const { stdout: originalName } = await exec('docker', [
-    'compose', '-f', composeFile, 'run', '--rm', 'wpcli', 'wp', 'option', 'get', 'blogname'
+    'compose', '-f', composeFile, 'exec', '-T', 'wpcli', 'wp', 'option', 'get', 'blogname'
   ], { windowsHide: true });
   const origBlogname = originalName.trim();
   console.log(`  original blogname: "${origBlogname}"`);
 
   console.log('DRILL: mutating store...');
   await exec('docker', [
-    'compose', '-f', composeFile, 'run', '--rm', 'wpcli', 'wp', 'option', 'update', 'blogname', 'DRILL-MUTATED'
+    'compose', '-f', composeFile, 'exec', '-T', 'wpcli', 'wp', 'option', 'update', 'blogname', 'DRILL-MUTATED'
   ], { windowsHide: true });
   await exec('docker', [
     'compose', '-f', composeFile, 'exec', '-T', 'wp', 'sh', '-c',
@@ -523,7 +529,7 @@ async function cmdDrill(storeIdArg) {
 
   console.log('DRILL: verifying...');
   const { stdout: restoredName } = await exec('docker', [
-    'compose', '-f', composeFile, 'run', '--rm', 'wpcli', 'wp', 'option', 'get', 'blogname'
+    'compose', '-f', composeFile, 'exec', '-T', 'wpcli', 'wp', 'option', 'get', 'blogname'
   ], { windowsHide: true });
   if (restoredName.trim() !== origBlogname) {
     throw new Error(`DRILL FAILED: blogname is "${restoredName.trim()}", expected "${origBlogname}"`);
@@ -546,7 +552,7 @@ async function cmdDrill(storeIdArg) {
 }
 
 function printHelp() {
-  console.log(`StoreForge v0.2 — autonomous WooCommerce store builder
+  console.log(`StoreForge v0.2 â€” autonomous WooCommerce store builder
 
 Commands:
   node src/index.js doctor                   check environment + API key
@@ -555,7 +561,7 @@ Commands:
   node src/index.js verify [storeId]         run business journeys + Lighthouse budgets
   node src/index.js gates [storeId]          interactive launch checklist (--status)
   node src/index.js down [storeId]           tear down Docker containers and volumes
-  node src/index.js drill [storeId]          snapshot → mutate → restore → assert (restore drill)
+  node src/index.js drill [storeId]          snapshot â†’ mutate â†’ restore â†’ assert (restore drill)
   node src/index.js screenshot <url> [out]   capture full-page screenshot (--out <path>)
   node src/index.js review [storeId]         vision critique + bounded auto-fixes (uses Gemini)
   node src/index.js moodboard [storeId]      render 3 design directions as PNGs (no LLM)

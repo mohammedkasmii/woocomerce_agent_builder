@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+﻿import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -21,7 +21,7 @@ export function makeSnapshots(storeDirPath) {
     mkdirSync(dir, { recursive: true });
 
     await exec('docker', [
-      'compose', '-f', composeFile, 'run', '--rm', 'wpcli', 'sh', '-c',
+      'compose', '-f', composeFile, 'exec', '-T', 'wpcli', 'sh', '-c',
       `wp db export /tmp/snap-${name}.sql --add-drop-table --skip-ssl && tar -cf /tmp/content-${name}.tar -C /var/www/html wp-content`
     ], { windowsHide: true });
 
@@ -54,7 +54,7 @@ export function makeSnapshots(storeDirPath) {
       'compose', '-f', composeFile, 'cp', sqlPath, 'wp:/tmp/restore.sql'
     ], { windowsHide: true });
     await exec('docker', [
-      'compose', '-f', composeFile, 'run', '--rm', 'wpcli',
+      'compose', '-f', composeFile, 'exec', '-T', 'wpcli',
       'sh', '-c', 'mysql -h db -u wp -pwp wordpress --skip-ssl < /tmp/restore.sql'
     ], { windowsHide: true });
     await exec('docker', [
@@ -74,12 +74,12 @@ export function makeSnapshots(storeDirPath) {
 
     // 3. Post-restore verification
     const { stdout: version } = await exec('docker', [
-      'compose', '-f', composeFile, 'run', '--rm', 'wpcli', 'wp', 'core', 'version'
+      'compose', '-f', composeFile, 'exec', '-T', 'wpcli', 'wp', 'core', 'version'
     ], { windowsHide: true });
     if (!version.trim()) throw new Error('Post-restore verification failed: wp core version returned empty.');
 
     const { stdout: blogname } = await exec('docker', [
-      'compose', '-f', composeFile, 'run', '--rm', 'wpcli', 'wp', 'option', 'get', 'blogname'
+      'compose', '-f', composeFile, 'exec', '-T', 'wpcli', 'wp', 'option', 'get', 'blogname'
     ], { windowsHide: true });
     if (!blogname.trim()) throw new Error('Post-restore verification failed: wp option get blogname returned empty.');
 

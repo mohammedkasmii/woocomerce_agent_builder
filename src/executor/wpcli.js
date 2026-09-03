@@ -7,12 +7,30 @@ const exec = promisify(execFile);
 export function makeWpCli(storeDirPath) {
   const composeFile = join(storeDirPath, 'docker-compose.yml');
 
-  function raw(args) {
-    return exec(
-      'docker',
-      ['compose', '-f', composeFile, 'run', '--rm', 'wpcli', 'wp', ...args],
-      { windowsHide: true, shell: false, maxBuffer: 32 * 1024 * 1024 }
-    );
+  async function ensureCliRunning() {
+    await exec('docker', ['compose', '-f', composeFile, 'up', '-d', 'wpcli'], {
+      windowsHide: true, shell: false
+    }).catch(() => {});
+  }
+
+  async function raw(args) {
+    try {
+      return await exec(
+        'docker',
+        ['compose', '-f', composeFile, 'exec', '-T', 'wpcli', 'wp', ...args],
+        { windowsHide: true, shell: false, maxBuffer: 32 * 1024 * 1024 }
+      );
+    } catch (err) {
+      if (/is not running|no such container|service "wpcli" is not running/i.test(err.message)) {
+        await ensureCliRunning();
+        return await exec(
+          'docker',
+          ['compose', '-f', composeFile, 'exec', '-T', 'wpcli', 'wp', ...args],
+          { windowsHide: true, shell: false, maxBuffer: 32 * 1024 * 1024 }
+        );
+      }
+      throw err;
+    }
   }
 
   async function run(args) {

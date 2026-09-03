@@ -50,8 +50,7 @@ function composeYaml(port) {
 
   wpcli:
     image: wordpress:cli-php8.2
-    profiles:
-      - tools
+    command: ["sleep", "infinity"]
     depends_on:
       db:
         condition: service_healthy

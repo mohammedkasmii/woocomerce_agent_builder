@@ -1,6 +1,6 @@
 {
   "$comment": "Machine-generated lockfile recording tested versions and image digests. Source policy lives in config/allowlist.json.",
-  "generatedAt": "2026-08-25T16:03:13.385Z",
+  "generatedAt": "2026-08-26T13:25:44.426Z",
   "plugins": [
     {
       "slug": "woocommerce",

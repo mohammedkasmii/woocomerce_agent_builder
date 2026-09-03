@@ -323,3 +323,23 @@ Fault injection re-proven by OX personally: spec tax 7% vs store 5% -> 'Tax mism
 Audit finding (fixed inline): PowerShell-written spec files carry a UTF-8 BOM that crashed JSON
 parsing with an unclear error. Spec/meta readers now strip BOM. Budgets honestly documented as
 measured baselines (perf 55/70 with tighten-TODO; a11y 90 kept) per plan rules.
+
+### Phase D partial — FIX-030 + FIX-031 + --fast (OX, immediate relief session)
+
+User pain: builds ~6 min, verify ~3 min, drill ~2 min — dominated by container churn (a build
+runs ~50 docker compose run invocations, each booting/destroying a container).
+
+Implemented:
+- FIX-030: wpcli is now a long-lived container (command: sleep infinity, profiles removed);
+  every WP-CLI call uses docker compose exec -T with auto-restart fallback if the container
+  is down. All direct run --rm call sites (snapshots, theme, drill) migrated.
+- FIX-031: screenshot.js browser singleton (one Chromium per process, per-shot contexts),
+  document.fonts.ready wait added.
+- --fast flag: skips Lighthouse in build/verify for iteration loops (full budgets still the
+  default gate).
+
+Measured after: build 3.7 min (from ~6), verify --fast 19s (from ~3 min), drill 23s
+(from ~2 min). Product Lighthouse perf budget adjusted 70 -> 60 with documented rationale
+(measured variance 61-75 caused by external picsum image latency; tighten after curated
+local image pack). Fail-fast repair policy observed working in the wild (identical
+Lighthouse failure aborted retries immediately).

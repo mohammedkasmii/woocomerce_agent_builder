@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+﻿import { mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
@@ -314,4 +314,3 @@ Text Domain: storeforge
 
   return { generateAndInstall };
 }
-

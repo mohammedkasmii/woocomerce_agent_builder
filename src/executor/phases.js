@@ -15,7 +15,7 @@ function loadImagePack() {
 
 const MAX_REPAIR_ATTEMPTS = 2;
 
-export async function runPhases({ storeId, spec, wp, woo, snapshots, url }) {
+export async function runPhases({ storeId, spec, wp, woo, snapshots, url, fast = false }) {
   const journalPath = join(storeDir(storeId), 'journal.jsonl');
   const journal = (event) => {
     log.info(event.phase ? `[${event.phase}] ${event.message}` : event.message);
@@ -36,7 +36,7 @@ export async function runPhases({ storeId, spec, wp, woo, snapshots, url }) {
     { name: 'products', run: () => phaseProducts(spec, woo, journal) },
     { name: 'shipping-tax', run: () => phaseShippingTax(spec, woo, journal) },
     { name: 'payments', run: () => phasePayments(spec, woo, journal) },
-    { name: 'verify', run: () => phaseVerify(storeId, spec, siteUrl, journal) }
+    { name: 'verify', run: () => phaseVerify(storeId, spec, url, journal, fast) }
   ];
 
   const completed = [];
@@ -218,12 +218,16 @@ async function phasePayments(spec, woo, journal) {
   await woo.configurePayments({ gateway: spec.payments.gateway, mode: spec.payments.mode });
 }
 
-async function phaseVerify(storeId, spec, url, journal) {
+async function phaseVerify(storeId, spec, url, journal, fast = false) {
   const dir = storeDir(storeId);
   journal({ phase: 'verify', message: 'running business-invariant journeys' });
   await runBusinessGates({ url, storeDir: dir });
   journal({ phase: 'verify', message: 'business journeys passed' });
 
+  if (fast) {
+    journal({ phase: 'verify', message: 'skipping lighthouse audits (--fast)' });
+    return;
+  }
   journal({ phase: 'verify', message: 'running lighthouse performance and accessibility audits' });
   await runLighthouseBudgets({ url, storeDir: dir });
   journal({ phase: 'verify', message: 'lighthouse budgets passed' });
